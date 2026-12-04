@@ -361,7 +361,8 @@ section.bench, section.results, section.quiz, section.concl { margin-top: 28px; 
 .st-dmm .dmm { padding: 8px 9px 10px; }
 .st-dmm .lcd-val { font-size: 26px; }
 .st-conn .conn-row { grid-template-columns: 24px auto minmax(0, 1fr) 18px; gap: 4px; }
-.wires-layer { position: absolute; left: 0; top: 0; pointer-events: none; z-index: 5; overflow: visible; }
+.wires-layer { position: absolute; left: 0; top: 0; pointer-events: none; touch-action: none; z-index: 5; overflow: visible; }
+.st-dmm .lcd, .st-conn .vp { position: relative; z-index: 6; }
 .gen-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
 .gen-dc .gu-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .gen-dc .gu-head .jacks { margin-left: auto; }
@@ -427,6 +428,7 @@ section.bench, section.results, section.quiz, section.concl { margin-top: 28px; 
 .wire .w-in { fill: none; stroke: var(--wc); stroke-width: 4; stroke-linecap: round; }
 .wire .w-plug { fill: var(--wc); stroke: var(--wire-halo); stroke-width: 2; }
 .wire.sel .w-out { stroke: var(--accent); stroke-width: 10; }
+.wire .w-handle { fill: var(--wc); stroke: var(--accent); stroke-width: 3; pointer-events: all; cursor: grab; }
 .wire.rubber { opacity: .85; }
 .wire.rubber .w-in { stroke-dasharray: 8 6; }
 .w-red { --wc: #d4372f; }

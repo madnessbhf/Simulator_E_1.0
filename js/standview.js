@@ -7,7 +7,8 @@
   const WIRE_COLORS = [['red', 'красный'], ['black', 'чёрный'], ['blue', 'синий'], ['yellow', 'жёлтый'], ['green', 'зелёный']];
 
   let env = null;          // { lab, ls, twin, changed(), getEv() }
-  const ui = { placing: null, wireFrom: null, sel: null, hover: null, color: 'red', msg: '', pointer: null };
+  let wireMarkup = '';
+  const ui = { placing: null, wireFrom: null, drag: null, sel: null, hover: null, color: 'red', msg: '', pointer: null };
 
   function jackHtml(id) {
     const j = ST.JACKS[id];
@@ -173,10 +174,15 @@
     const r = t.getBoundingClientRect();
     return [r.left + r.width / 2 - base.left, r.top + r.height / 2 - base.top];
   }
-  function wirePath(p, q) {
+  function wireCurve(p, q) {
     const dx = q[0] - p[0], dy = q[1] - p[1], d = Math.hypot(dx, dy);
     const sag = Math.min(110, 18 + d * 0.22);
-    return `M${p[0].toFixed(1)} ${p[1].toFixed(1)} C${(p[0] + dx * 0.2).toFixed(1)} ${(p[1] + sag).toFixed(1)} ${(q[0] - dx * 0.2).toFixed(1)} ${(q[1] + sag).toFixed(1)} ${q[0].toFixed(1)} ${q[1].toFixed(1)}`;
+    const shift = dx * 0.2;
+    return { d: `M${p[0]} ${p[1]} C${p[0] + shift} ${p[1] + sag} ${q[0] - shift} ${q[1] + sag} ${q[0]} ${q[1]}`, shift, sag };
+  }
+  function wireHandle(p, shift, sag, end) {
+    const length = Math.hypot(shift, sag);
+    return `<circle class="w-handle" data-wire-end="${end}" cx="${p[0] + 18 * shift / length}" cy="${p[1] + 18 * sag / length}" r="8"/>`;
   }
   function drawWires() {
     const standEl = document.getElementById('stand'), svg = document.getElementById('wires');
@@ -184,20 +190,34 @@
     const base = standEl.getBoundingClientRect();
     svg.setAttribute('width', standEl.scrollWidth);
     svg.setAttribute('height', standEl.scrollHeight);
-    let g = '';
+    let g = '', selected = '';
     env.ls.stand.wires.forEach(w => {
-      const p = plugCenter(w.a, base), q = plugCenter(w.b, base);
+      let p = plugCenter(w.a, base), q = plugCenter(w.b, base);
       if (!p || !q) return;
-      const d = wirePath(p, q);
       const sel = ui.sel && ui.sel.type === 'wire' && ui.sel.uid === w.uid;
-      g += `<g class="wire w-${w.color}${sel ? ' sel' : ''}" data-wire="${w.uid}"><path class="w-hit" d="${d}"/><path class="w-out" d="${d}"/><path class="w-in" d="${d}"/>
-        <circle class="w-plug" cx="${p[0]}" cy="${p[1]}" r="7"/><circle class="w-plug" cx="${q[0]}" cy="${q[1]}" r="7"/></g>`;
+      const drag = ui.drag && ui.drag.uid === w.uid ? ui.drag : null;
+      if (drag) {
+        const point = [drag.x - base.left, drag.y - base.top];
+        if (drag.end === 'a') p = point;
+        else q = point;
+      }
+      const { d, shift, sag } = wireCurve(p, q);
+      const handles = sel && !drag ? wireHandle(p, shift, sag, 'a') + wireHandle(q, -shift, sag, 'b') : '';
+      const wire = `<g class="wire w-${w.color}${sel ? ' sel' : ''}${drag ? ' rubber' : ''}" data-wire="${w.uid}">
+        ${drag ? '' : `<path class="w-hit" d="${d}"/>`}<path class="w-out" d="${d}"/><path class="w-in" d="${d}"/>
+        <circle class="w-plug" cx="${p[0]}" cy="${p[1]}" r="7"/><circle class="w-plug" cx="${q[0]}" cy="${q[1]}" r="7"/>${handles}</g>`;
+      if (sel) selected = wire;
+      else g += wire;
     });
     if (ui.wireFrom && ui.pointer) {
       const p = plugCenter(ui.wireFrom, base);
-      if (p) g += `<g class="wire w-${ui.color} rubber"><path class="w-in" d="${wirePath(p, [ui.pointer[0] - base.left, ui.pointer[1] - base.top])}"/><circle class="w-plug" cx="${p[0]}" cy="${p[1]}" r="7"/></g>`;
+      if (p) g += `<g class="wire w-${ui.color} rubber"><path class="w-in" d="${wireCurve(p, [ui.pointer[0] - base.left, ui.pointer[1] - base.top]).d}"/><circle class="w-plug" cx="${p[0]}" cy="${p[1]}" r="7"/></g>`;
     }
-    svg.innerHTML = g;
+    const markup = g + selected;
+    if (markup !== wireMarkup) {
+      wireMarkup = markup;
+      svg.innerHTML = markup;
+    }
   }
 
   /* ---------- Обновление ---------- */
@@ -277,11 +297,11 @@
       }
     } else if (ui.sel && ui.sel.type === 'wire') {
       const w = ls.stand.wires.find(x => x.uid === ui.sel.uid);
-      if (w) h = `<p><b>Провод</b>: ${esc(plugName(w.a))} — ${esc(plugName(w.b))}</p><div class="tb-btns"><button type="button" class="btn small danger" data-sv="remove">Убрать провод</button></div>`;
+      if (w) h = `<p><b>Провод</b>: ${esc(plugName(w.a))} — ${esc(plugName(w.b))}</p><p>Перетащите кружок у нужного конца в другое гнездо.</p><div class="tb-btns"><button type="button" class="btn small danger" data-sv="remove">Убрать провод</button></div>`;
     }
     if (!h) {
       const pot = ls.stand.blocks.find(b => ST.itemKind(b.item) === 'P');
-      h = `<p class="muted">Щёлкните миниблок ниже, чтобы поставить его на панель. Щёлкните свободное гнездо (на панели или приборе), затем второе — получится провод. Наведите на гнездо — подсветится его узел и вся соединённая с ним цепь.</p>`;
+      h = `<p class="muted">Выберите миниблок ниже, чтобы поставить его на панель. Наведите на гнездо, чтобы подсветить его узел и соединённую с ним цепь.</p>`;
       if (pot) h += `<p class="muted small-note">Чтобы повернуть движок потенциометра, щёлкните по нему на панели.</p>`;
     }
     if (ui.msg) h += `<p class="tb-msg">${esc(ui.msg)}</p>`;
@@ -303,7 +323,7 @@
   /* ---------- Действия ---------- */
   function newUid() { const st = env.ls.stand; st.seq = (st.seq || 1) + 1; return 'u' + st.seq; }
   function changed() { ui.msg = ''; env.changed(); }
-  function cancel() { ui.placing = null; ui.wireFrom = null; ui.msg = ''; update(env.getEv()); }
+  function cancel() { ui.placing = null; ui.wireFrom = null; ui.drag = null; ui.msg = ''; update(env.getEv()); }
   function pick(item) {
     const st = env.ls.stand;
     if (ST.available(st, item) <= 0) {
@@ -335,22 +355,31 @@
     }
     changed();
   }
+  function plugError(st, plug) {
+    if (ST.canPlug(st, plug)) return '';
+    return ST.occupancy(st).get(plug)?.type === 'pin' ? 'Это гнездо занято выводом миниблока.' : `В одно гнездо можно вставить до ${ST.JACK_MAX} проводов.`;
+  }
+  function wireError(st, from, to) {
+    if (from === to) return 'Подключите концы провода к двум разным гнёздам.';
+    if (st.wires.some(w => (w.a === from && w.b === to) || (w.b === from && w.a === to))) return 'Такой провод уже есть.';
+    return plugError(st, to);
+  }
   function onPlug(plug) {
     const st = env.ls.stand;
     if (ui.placing) { placeAt(plug); return; }
     const occ = ST.occupancy(st).get(plug);
     if (ui.wireFrom) {
       if (plug === ui.wireFrom) { cancel(); return; }
-      if (!ST.canPlug(st, plug)) { ui.msg = ST.SOCK[plug] ? 'Гнездо занято: в одно гнездо панели входит один штекер. Используйте другое гнездо этого узла.' : 'В это гнездо прибора уже вставлено слишком много проводов.'; update(env.getEv()); return; }
-      if (st.wires.some(w => (w.a === ui.wireFrom && w.b === plug) || (w.b === ui.wireFrom && w.a === plug))) { ui.msg = 'Такой провод уже есть.'; update(env.getEv()); return; }
+      ui.msg = wireError(st, ui.wireFrom, plug);
+      if (ui.msg) { update(env.getEv()); return; }
       st.wires.push({ uid: newUid(), a: ui.wireFrom, b: plug, color: ui.color });
       ui.wireFrom = null;
       changed();
       return;
     }
     if (occ && occ.type === 'pin') { ui.sel = { type: 'block', uid: occ.uid }; update(env.getEv()); return; }
-    if (occ && occ.type === 'wire') { ui.sel = { type: 'wire', uid: occ.uid }; update(env.getEv()); return; }
-    if (!ST.canPlug(st, plug)) { ui.msg = 'В это гнездо прибора уже вставлено слишком много проводов.'; update(env.getEv()); return; }
+    ui.msg = plugError(st, plug);
+    if (ui.msg) { update(env.getEv()); return; }
     ui.wireFrom = plug; ui.sel = null; ui.msg = '';
     update(env.getEv());
   }
@@ -359,8 +388,32 @@
     if (!ui.sel) return;
     if (ui.sel.type === 'block') { st.blocks = st.blocks.filter(b => b.uid !== ui.sel.uid); delete st.sw[ui.sel.uid]; }
     else st.wires = st.wires.filter(w => w.uid !== ui.sel.uid);
-    ui.sel = null;
+    ui.sel = null; ui.drag = null;
     changed();
+  }
+
+  function socketAt(x, y) {
+    for (const el of document.elementsFromPoint(x, y)) {
+      const target = el.closest('#stand [data-plug], #stand [data-block]');
+      if (target) return target;
+    }
+    return null;
+  }
+  function dropWire(e) {
+    const drag = ui.drag;
+    ui.drag = null;
+    const st = env.ls.stand;
+    const wire = st.wires.find(w => w.uid === drag.uid);
+    const target = socketAt(e.clientX, e.clientY);
+    const plug = target?.dataset.plug;
+    if (wire && plug && plug !== wire[drag.end]) {
+      const otherEnd = drag.end === 'a' ? 'b' : 'a';
+      ui.msg = wireError(st, wire[otherEnd], plug);
+      if (!ui.msg) { wire[drag.end] = plug; changed(); return; }
+    } else if (target?.dataset.block) {
+      ui.msg = 'Это гнездо занято выводом миниблока.';
+    }
+    update(env.getEv());
   }
   function rotateSel() {
     if (ui.placing) { ui.placing.rot = (ui.placing.rot + 1) & 3; drawGhost(); return; }
@@ -403,15 +456,19 @@
         } else if (a === 'demo') { env.loadDemo(); ui.sel = null; ui.placing = null; ui.wireFrom = null; }
         return;
       }
-      const plugEl = t.closest('[data-plug]');
-      const blockEl = t.closest('[data-block]');
       const wireEl = t.closest('[data-wire]');
+      let plugEl = t.closest('[data-plug]');
+      if (wireEl && !t.closest('[data-wire-end]')) {
+        const socket = document.elementsFromPoint(e.clientX, e.clientY).find(el => el.matches('.s-outer, .jack'));
+        plugEl = socket?.closest('[data-plug]');
+      }
+      const blockEl = t.closest('[data-block]');
       if (blockEl && !ui.placing) {
         if (ui.wireFrom) { ui.msg = 'Это гнездо занято выводом миниблока.'; update(env.getEv()); return; }
         ui.sel = { type: 'block', uid: blockEl.dataset.block }; update(env.getEv()); return;
       }
       if (plugEl) { onPlug(plugEl.dataset.plug); return; }
-      if (wireEl && !ui.placing && !ui.wireFrom) { ui.sel = { type: 'wire', uid: wireEl.dataset.wire }; update(env.getEv()); return; }
+      if (wireEl && !ui.placing && !ui.wireFrom) { ui.sel = { type: 'wire', uid: wireEl.dataset.wire }; ui.msg = ''; update(env.getEv()); return; }
       if (t.closest('.panel-svg') && (ui.wireFrom || ui.sel)) { ui.wireFrom = null; ui.sel = null; update(env.getEv()); }
     });
     rootEl.addEventListener('contextmenu', e => {
@@ -433,11 +490,33 @@
       highlight(null);
       if (ui.placing) drawGhost();
     });
+    rootEl.addEventListener('pointerdown', e => {
+      const handle = e.target.closest('[data-wire-end]');
+      if (!handle || ui.drag || !e.isPrimary || e.button !== 0) return;
+      e.preventDefault();
+      rootEl.setPointerCapture(e.pointerId);
+      ui.msg = '';
+      ui.drag = { uid: handle.closest('[data-wire]').dataset.wire, end: handle.dataset.wireEnd, pointerId: e.pointerId, x: e.clientX, y: e.clientY };
+    });
     rootEl.addEventListener('pointermove', e => {
-      if (!ui.wireFrom) return;
-      ui.pointer = [e.clientX, e.clientY];
+      if (ui.drag && e.pointerId === ui.drag.pointerId) {
+        ui.drag.x = e.clientX;
+        ui.drag.y = e.clientY;
+      } else if (ui.wireFrom) {
+        ui.pointer = [e.clientX, e.clientY];
+      } else return;
       drawWires();
     });
+    rootEl.addEventListener('pointerup', e => {
+      if (ui.drag && e.pointerId === ui.drag.pointerId) dropWire(e);
+    });
+    const cancelDrag = e => {
+      if (!ui.drag || e.pointerId !== ui.drag.pointerId) return;
+      ui.drag = null;
+      drawWires();
+    };
+    rootEl.addEventListener('pointercancel', cancelDrag);
+    rootEl.addEventListener('lostpointercapture', cancelDrag);
   }
   function highlight(plug) {
     const st = document.getElementById('stand');
@@ -453,7 +532,8 @@
   let keyBound = false, ro = null;
   function mount(rootEl, e) {
     env = e;
-    ui.placing = null; ui.wireFrom = null; ui.sel = null; ui.msg = ''; ui.confirmClear = false;
+    wireMarkup = '';
+    ui.placing = null; ui.wireFrom = null; ui.drag = null; ui.sel = null; ui.msg = ''; ui.confirmClear = false;
     bind(rootEl);
     if (!keyBound) {
       keyBound = true;

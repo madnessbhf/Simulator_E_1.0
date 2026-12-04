@@ -88,8 +88,8 @@
   }
   function occupancy(stand) {
     const m = new Map();
-    stand.blocks.forEach(b => b.pins.forEach(p => m.set(p, { type: 'pin', uid: b.uid })));
     stand.wires.forEach(w => [w.a, w.b].forEach(p => { if (SOCK[p]) m.set(p, { type: 'wire', uid: w.uid }); }));
+    stand.blocks.forEach(b => b.pins.forEach(p => m.set(p, { type: 'pin', uid: b.uid })));
     return m;
   }
   const jackUse = (stand, id) => stand.wires.filter(w => w.a === id || w.b === id).length;
@@ -109,8 +109,9 @@
     return stand.blocks.some(b => b.item === item) ? 0 : 1;
   }
   function canPlug(stand, plug) {
-    if (SOCK[plug]) return !occupancy(stand).has(plug);
-    return JACKS[plug] ? jackUse(stand, plug) < JACK_MAX : false;
+    if (!SOCK[plug] && !JACKS[plug]) return false;
+    if (SOCK[plug] && stand.blocks.some(b => b.pins.includes(plug))) return false;
+    return jackUse(stand, plug) < JACK_MAX;
   }
   function emptyStand() { return { blocks: [], wires: [], sw: {}, seq: 1 }; }
 
