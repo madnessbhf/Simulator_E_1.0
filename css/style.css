@@ -423,10 +423,11 @@ section.bench, section.results, section.quiz, section.concl { margin-top: 28px; 
 .blk.ghost.ok .body { stroke: #11743a; stroke-width: 2.5; }
 .blk.ghost.bad .body { stroke: #c62f2a; stroke-width: 2.5; fill: #ffe2de; }
 .wire { --wc: #d4372f; }
-.wire .w-hit { fill: none; stroke: transparent; stroke-width: 14; pointer-events: stroke; cursor: pointer; }
+.wire .w-hit { fill: none; stroke: transparent; stroke-width: 14; pointer-events: stroke; cursor: grab; }
 .wire .w-out { fill: none; stroke: var(--wire-halo); stroke-width: 7; stroke-linecap: round; }
 .wire .w-in { fill: none; stroke: var(--wc); stroke-width: 4; stroke-linecap: round; }
 .wire .w-plug { fill: var(--wc); stroke: var(--wire-halo); stroke-width: 2; }
+.wire .w-plug[data-wire-end] { pointer-events: all; cursor: grab; }
 .wire.sel .w-out { stroke: var(--accent); stroke-width: 10; }
 .wire .w-handle { fill: var(--wc); stroke: var(--accent); stroke-width: 3; pointer-events: all; cursor: grab; }
 .wire.rubber { opacity: .85; }

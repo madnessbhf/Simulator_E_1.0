@@ -184,6 +184,9 @@
     const length = Math.hypot(shift, sag);
     return `<circle class="w-handle" data-wire-end="${end}" cx="${p[0] + 18 * shift / length}" cy="${p[1] + 18 * sag / length}" r="8"/>`;
   }
+  function wirePlug(p, end, socket) {
+    return `<circle class="w-plug" ${socket ? `data-wire-end="${end}" data-socket="${esc(socket)}"` : ''} cx="${p[0]}" cy="${p[1]}" r="7"/>`;
+  }
   function drawWires() {
     const standEl = document.getElementById('stand'), svg = document.getElementById('wires');
     if (!standEl || !svg || !env) return;
@@ -205,7 +208,7 @@
       const handles = sel && !drag ? wireHandle(p, shift, sag, 'a') + wireHandle(q, -shift, sag, 'b') : '';
       const wire = `<g class="wire w-${w.color}${sel ? ' sel' : ''}${drag ? ' rubber' : ''}" data-wire="${w.uid}">
         ${drag ? '' : `<path class="w-hit" d="${d}"/>`}<path class="w-out" d="${d}"/><path class="w-in" d="${d}"/>
-        <circle class="w-plug" cx="${p[0]}" cy="${p[1]}" r="7"/><circle class="w-plug" cx="${q[0]}" cy="${q[1]}" r="7"/>${handles}</g>`;
+        ${wirePlug(p, 'a', drag ? null : w.a)}${wirePlug(q, 'b', drag ? null : w.b)}${handles}</g>`;
       if (sel) selected = wire;
       else g += wire;
     });
@@ -297,7 +300,7 @@
       }
     } else if (ui.sel && ui.sel.type === 'wire') {
       const w = ls.stand.wires.find(x => x.uid === ui.sel.uid);
-      if (w) h = `<p><b>Провод</b>: ${esc(plugName(w.a))} — ${esc(plugName(w.b))}</p><p>Перетащите кружок у нужного конца в другое гнездо.</p><div class="tb-btns"><button type="button" class="btn small danger" data-sv="remove">Убрать провод</button></div>`;
+      if (w) h = `<p><b>Провод</b>: ${esc(plugName(w.a))} — ${esc(plugName(w.b))}</p><p>Возьмитесь за нужный конец провода и перетащите его в другое гнездо.</p><div class="tb-btns"><button type="button" class="btn small danger" data-sv="remove">Убрать провод</button></div>`;
     }
     if (!h) {
       const pot = ls.stand.blocks.find(b => ST.itemKind(b.item) === 'P');
@@ -399,6 +402,13 @@
     }
     return null;
   }
+  function nearerWireEnd(wireEl, x, y) {
+    const [a, b] = [...wireEl.querySelectorAll('.w-plug')].map(plug => {
+      const r = plug.getBoundingClientRect();
+      return Math.hypot(x - (r.left + r.width / 2), y - (r.top + r.height / 2));
+    });
+    return a <= b ? 'a' : 'b';
+  }
   function dropWire(e) {
     const drag = ui.drag;
     ui.drag = null;
@@ -431,6 +441,8 @@
   }
 
   function bind(rootEl) {
+    let press = null;
+    const socketSelector = '[data-plug], .w-plug[data-socket]';
     rootEl.addEventListener('click', e => {
       const t = e.target;
       const sv = t.closest('[data-sv]');
@@ -458,7 +470,7 @@
       }
       const wireEl = t.closest('[data-wire]');
       let plugEl = t.closest('[data-plug]');
-      if (wireEl && !t.closest('[data-wire-end]')) {
+      if (wireEl && !t.closest('.w-handle')) {
         const socket = document.elementsFromPoint(e.clientX, e.clientY).find(el => el.matches('.s-outer, .jack'));
         plugEl = socket?.closest('[data-plug]');
       }
@@ -475,30 +487,38 @@
       if (ui.placing && e.target.closest('.panel-svg')) { e.preventDefault(); rotateSel(); }
     });
     rootEl.addEventListener('pointerover', e => {
-      const s = e.target.closest('[data-plug]');
+      const s = e.target.closest(socketSelector);
       if (!s) return;
-      ui.hover = s.dataset.plug;
+      ui.hover = s.dataset.plug || s.dataset.socket;
       highlight(ui.hover);
       if (ui.placing) drawGhost();
     });
     rootEl.addEventListener('pointerout', e => {
-      const s = e.target.closest('[data-plug]');
+      const s = e.target.closest(socketSelector);
       if (!s) return;
-      const to = e.relatedTarget && e.relatedTarget.closest && e.relatedTarget.closest('[data-plug]');
+      const to = e.relatedTarget && e.relatedTarget.closest && e.relatedTarget.closest(socketSelector);
       if (to === s) return;
       ui.hover = null;
       highlight(null);
       if (ui.placing) drawGhost();
     });
     rootEl.addEventListener('pointerdown', e => {
-      const handle = e.target.closest('[data-wire-end]');
-      if (!handle || ui.drag || !e.isPrimary || e.button !== 0) return;
-      e.preventDefault();
-      rootEl.setPointerCapture(e.pointerId);
-      ui.msg = '';
-      ui.drag = { uid: handle.closest('[data-wire]').dataset.wire, end: handle.dataset.wireEnd, pointerId: e.pointerId, x: e.clientX, y: e.clientY };
+      if (ui.placing || ui.wireFrom || ui.drag || !e.isPrimary || e.button !== 0) return;
+      const wireEl = e.target.closest('[data-wire]');
+      if (!wireEl) return;
+      const { clientX: x, clientY: y, pointerId } = e;
+      const grip = e.target.closest('[data-wire-end]');
+      const end = grip?.dataset.wireEnd || nearerWireEnd(wireEl, x, y);
+      press = { uid: wireEl.dataset.wire, end, pointerId, x, y };
     });
     rootEl.addEventListener('pointermove', e => {
+      if (press && e.pointerId === press.pointerId && Math.hypot(e.clientX - press.x, e.clientY - press.y) >= 5) {
+        rootEl.setPointerCapture(e.pointerId);
+        ui.sel = { type: 'wire', uid: press.uid };
+        ui.drag = press;
+        ui.msg = '';
+        press = null;
+      }
       if (ui.drag && e.pointerId === ui.drag.pointerId) {
         ui.drag.x = e.clientX;
         ui.drag.y = e.clientY;
@@ -508,15 +528,18 @@
       drawWires();
     });
     rootEl.addEventListener('pointerup', e => {
+      if (press?.pointerId === e.pointerId) press = null;
       if (ui.drag && e.pointerId === ui.drag.pointerId) dropWire(e);
     });
     const cancelDrag = e => {
+      if (press?.pointerId === e.pointerId) press = null;
       if (!ui.drag || e.pointerId !== ui.drag.pointerId) return;
       ui.drag = null;
       drawWires();
     };
+    rootEl.addEventListener('pointerleave', e => { if (press?.pointerId === e.pointerId) press = null; });
     rootEl.addEventListener('pointercancel', cancelDrag);
-    rootEl.addEventListener('lostpointercapture', cancelDrag);
+    rootEl.addEventListener('lostpointercapture', e => { if (e.target === rootEl) cancelDrag(e); });
   }
   function highlight(plug) {
     const st = document.getElementById('stand');
